@@ -59,7 +59,7 @@ button:disabled{opacity:.4;cursor:default}
 .stage{padding:clamp(14px,2.5vw,28px) max(4vw,16px) 8px;display:grid;justify-items:center}
 .hang{position:relative;background:var(--frame);padding:clamp(6px,1vw,10px);box-shadow:0 18px 30px -12px rgba(0,0,0,.55),0 2px 0 rgba(255,255,255,.06) inset;max-width:100%}
 .mat{background:var(--mat);padding:clamp(10px,2.2vw,26px)}
-.art{position:relative;aspect-ratio:var(--ar,1.4);width:min(calc(100vw - 2*max(4vw,16px) - 2*clamp(6px,1vw,10px) - 2*clamp(10px,2.2vw,26px)),calc(66svh * var(--ar,1.4)),1100px);background:#d8d2c4;overflow:hidden;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.art{-webkit-touch-callout:none;position:relative;aspect-ratio:var(--ar,1.4);width:min(calc(100vw - 2*max(4vw,16px) - 2*clamp(6px,1vw,10px) - 2*clamp(10px,2.2vw,26px)),calc(66svh * var(--ar,1.4)),1100px);background:#d8d2c4;overflow:hidden;cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .art img.main{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block;-webkit-user-drag:none}
 .art .spot{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .4s}
 .art .spot.on{opacity:1}
@@ -116,7 +116,7 @@ button:disabled{opacity:.4;cursor:default}
 .acts{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
 .found{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;margin-top:10px}
 .found img{width:120px;height:120px;object-fit:cover;border:5px solid var(--mat);background:#d8d2c4}
-@media(max-width:640px){.hang .veil{position:static;background:var(--wall2);margin:10px calc(-1*clamp(6px,1vw,10px)) calc(-1*clamp(6px,1vw,10px));border-radius:0 0 12px 12px;padding:20px 16px}.under{grid-template-columns:1fr}.acts{justify-content:flex-start}.loupe{display:none!important}}
+@media(max-width:640px){.hang .veil{position:static;background:var(--wall2);margin:10px calc(-1*clamp(6px,1vw,10px)) calc(-1*clamp(6px,1vw,10px));border-radius:0 0 12px 12px;padding:20px 16px}.under{grid-template-columns:1fr}.acts{justify-content:flex-start}}
 </style>
 <section class="under" id="under">
   <div class="cap" id="cap">
@@ -187,7 +187,7 @@ function next(){
   art.querySelectorAll(".mark,.ring").forEach(e => e.remove());
   spot.className = "spot"; img.style.opacity = 0; $("loading").style.display = "grid";
   art.style.setProperty("--ar", (cur.w && cur.h) ? cur.w / cur.h : 1.4);
-  $("msg").className = "msg"; $("msg").textContent = "Find the dog. Hover to use the magnifier.";
+  $("msg").className = "msg"; $("msg").textContent = fine ? "Find the dog. Hover to use the magnifier." : "Find the dog. Press and hold to magnify; tap to guess.";
   $("cTitle").textContent = ""; $("cMeta").textContent = ""; $("cFound").innerHTML = "";
   $("hintBtn").disabled = true; $("skipBtn").disabled = true; $("nextBtn").disabled = true;
   clearInterval(timer); setClock(LIMIT);
@@ -213,6 +213,7 @@ function ringAt(cls){
     Object.assign(r.style, {left: cx - size/2 + "px", top: cy - size/2 + "px", width: size + "px", height: size + "px"}); art.appendChild(r); });
 }
 art.addEventListener("click", e => {
+  if (eatClick) { eatClick = false; return; }   // lifting a finger after using the lens isn't a guess
   if (done || !img.complete || img.style.opacity === "0") return;
   const R = art.getBoundingClientRect(), x = (e.clientX - R.left) / R.width, y = (e.clientY - R.top) / R.height;
   if (hit(x, y)) return end(true);
@@ -245,17 +246,37 @@ $("skipBtn").onclick = () => end(false, "Here it was.");
 $("nextBtn").onclick = () => next();
 document.addEventListener("keydown", e => { if (e.key === "Enter" && !$("nextBtn").disabled && document.activeElement?.tagName !== "BUTTON") next(); });
 
-// magnifier: fine pointers only
+// magnifier: follows a mouse; on touch screens, press and hold on the picture to bring it up
 const fine = matchMedia("(pointer:fine)").matches;
-art.addEventListener("pointermove", e => {
-  if (!fine || done || img.style.opacity === "0") { loupe.style.display = "none"; return; }
+function lens(cx, cy, lift){
+  if (done || img.style.opacity === "0") { loupe.style.display = "none"; return; }
   if (!hiUrl) { hiUrl = full(cur, 2600); loupe.style.backgroundImage = `url("${hiUrl}"), url("${img.src}")`; }
-  const R = art.getBoundingClientRect(), x = e.clientX - R.left, y = e.clientY - R.top, Z = 3.2;
-  loupe.style.display = "block"; loupe.style.left = x + "px"; loupe.style.top = y + "px";
+  const R = art.getBoundingClientRect(), x = Math.max(0, Math.min(R.width, cx - R.left)), y = Math.max(0, Math.min(R.height, cy - R.top)), Z = 3.2;
+  // on touch the lens sits above the finger (below it near the top edge), so the fingertip doesn't hide what it shows
+  if (lift) {   // fixed to the screen, so it can sit outside a small picture
+    const fx = R.left + x, fy = R.top + y;
+    loupe.style.position = "fixed"; loupe.style.left = fx + "px"; loupe.style.top = (fy - lift > 95 ? fy - lift : fy + lift) + "px";
+  } else { loupe.style.position = ""; loupe.style.left = x + "px"; loupe.style.top = y + "px"; }
+  loupe.style.display = "block";
   const s = `${R.width*Z}px ${R.height*Z}px`; loupe.style.backgroundSize = `${s}, ${s}`;
   const p = `${-x*Z + 85}px ${-y*Z + 85}px`; loupe.style.backgroundPosition = `${p}, ${p}`;
-});
-art.addEventListener("pointerleave", () => loupe.style.display = "none");
+}
+art.addEventListener("pointermove", e => { if (fine && e.pointerType === "mouse") lens(e.clientX, e.clientY, 0); });
+art.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") loupe.style.display = "none"; });
+let holdT = 0, holding = false, sx = 0, sy = 0, eatClick = false;
+art.addEventListener("touchstart", e => {
+  if (e.touches.length !== 1 || done) return;
+  const t = e.touches[0]; sx = t.clientX; sy = t.clientY; holding = false; eatClick = false;
+  clearTimeout(holdT); holdT = setTimeout(() => { holding = true; eatClick = true; lens(sx, sy, 115); if (navigator.vibrate) navigator.vibrate(10); }, 280);
+}, {passive: true});
+art.addEventListener("touchmove", e => {
+  const t = e.touches[0];
+  if (holding) { e.preventDefault(); lens(t.clientX, t.clientY, 115); }   // holding: move the lens, not the page
+  else if (Math.hypot(t.clientX - sx, t.clientY - sy) > 10) clearTimeout(holdT);   // moved first: it's a scroll
+}, {passive: false});
+const letGo = () => { clearTimeout(holdT); if (holding) { holding = false; loupe.style.display = "none"; setTimeout(() => { eatClick = false; }, 500); } };   // some browsers send no click after a long press
+art.addEventListener("touchend", letGo); art.addEventListener("touchcancel", letGo);
+art.addEventListener("contextmenu", e => e.preventDefault());
 
 function finish(){
   clearInterval(timer); done = true; $("nextBtn").disabled = true;
